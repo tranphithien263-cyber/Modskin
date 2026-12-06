@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FF AVATAR AUTO-PATCHER</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        body { background:#0a0a0a; color:#00ffea; font-family:'Segoe UI', sans-serif; padding:20px; text-align:center; }
+        .box { max-width:550px; margin:auto; background:#111; border:2px solid #00ffea; padding:20px; border-radius:10px; box-shadow: 0 0 15px #00ffea80; }
+        input[type=file] { display: none; }
+        .btn { display:block; width:100%; background:#00ffea; color:#000; padding:15px; margin:10px 0; border-radius:5px; cursor:pointer; font-weight:bold; border:none; text-transform:uppercase;}
+        .btn:hover { background:#fff; }
+        select, input[type=text] { width: 100%; padding:10px; margin:5px 0; background:#222; color:#fff; border:1px solid #00ffea; border-radius:5px; box-sizing:border-box; font-size:14px;}
+        #log { height:200px; background:#000; border:1px solid #333; padding:10px; overflow-y:auto; text-align:left; font-size:12px; color:#0f0; white-space:pre-wrap; margin-top:15px;}
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <h2>👕 FF AVATAR PATCHER</h2>
+        <p style="font-size:12px; color:#aaa;">Tự động dò ID và đổi Skin</p>
+        
+        <label class="btn" for="fileInput" id="fileLabel">📁 CHỌN FILE AVATAR (ZIP)</label>
+        <input type="file" id="fileInput" accept=".zip">
+        
+        <label style="text-align:left; display:block; font-size:12px; margin-top:10px;">Bộ phận mặc định muốn đổi:</label>
+        <select id="partSelect">
+            <option value="Áo (Shirt)">Áo (Shirt)</option>
+            <option value="Quần (Pants)">Quần (Pants)</option>
+            <option value="Mũ (Hat)">Mũ (Hat)</option>
+            <option value="Tóc (Hair)">Tóc (Hair)</option>
+            <option value="Mặt nạ (Mask)">Mặt nạ (Mask)</option>
+        </select>
+
+        <label style="text-align:left; display:block; font-size:12px; margin-top:10px;">Tên Skin Xịn (Nhập tên hoặc ID):</label>
+        <input type="text" id="targetSkinName" placeholder="VD: cosmic_set hoặc 907102535">
+
+        <button class="btn" id="btnPatch" style="background:#ff0055; color:#fff;">🚀 PATCH & TẠO ZIP</button>
+        <button class="btn hidden" id="btnDownload" style="background:#00ff00; color:#000;">📥 TẢI FILE ZIP</button>
+        
+        <div id="log">// Đợi file...</div>
+    </div>
+
+    <script>
+        let zipFile = null;
+        const logBox = document.getElementById('log');
+        function log(m) { logBox.innerHTML += "\n> " + m; logBox.scrollTop = logBox.scrollHeight; }
+
+        document.getElementById('fileInput').addEventListener('change', e => {
+            zipFile = e.target.files[0]; if(!zipFile) return;
+            document.getElementById('fileLabel').textContent = "✅ " + zipFile.name;
+            log("✅ Đã chọn file: " + zipFile.name);
+        });
+
+        // Hàm chuyển chuỗi (String) sang mảng byte để tìm trong file
+        function strToBytes(str) {
+            let bytes = new Uint8Array(str.length);
+            for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i);
+            return bytes;
+        }
+
+        document.getElementById('btnPatch').addEventListener('click', async () => {
+            if(!zipFile) return log("❌ Chưa chọn file ZIP!");
+            
+            const part = document.getElementById('partSelect').value;
+            const targetSkin = document.getElementById('targetSkinName').value;
+            if(!targetSkin) return log("❌ Phải nhập tên skin đích!");
+
+            log(`⏳ Đang đọc file ZIP và tìm kiếm ID ${part}...`);
+            const zip = await JSZip.loadAsync(zipFile);
+            
+            let totalPatched = 0;
+            const fileNames = Object.keys(zip.files);
+
+            for (let name of fileNames) {
+                // Chỉ quan tâm file bin, dat hoặc file cấu hình
+                if (name.endsWith('.bin') || name.endsWith('.dat') || name.endsWith('.json') || !name.includes('.')) {
+                    const fileData = await zip.files[name].async("uint8array");
+                    let fileStr = new TextDecoder('utf-8', {fatal: false}).decode(fileData);
+                    let patched = false;
+
+                    // Logic dò ID tự động (Giả định)
+                    // Nếu là Áo (Shirt) -> Tìm các chữ như "default_shirt", "shirt_default" hoặc các ID súng cơ bản
+                    let searchPattern = "";
+                    if (part === "Áo (Shirt)") searchPattern = "shirt_default";
+                    else if (part === "Quần (Pants)") searchPattern = "pants_default";
+                    else if (part === "Mũ (Hat)") searchPattern = "hat_default";
+                    else if (part === "Tóc (Hair)") searchPattern = "hair_default";
+                    else if (part === "Mặt nạ (Mask)") searchPattern = "mask_default";
+
+                    // Thử tìm dạng ID số (ví dụ: 1001 cho áo)
+                    // Vì ID số phức tạp, tao dùng thử ID mặc định phổ biến
+                    let oldId = "1001"; 
+                    if (part === "Quần (Pants)") oldId = "1002";
+                    if (part === "Mũ (Hat)") oldId = "1003";
+
+                    // Thay thế ID số trong file (Dùng thay thế byte)
+                    let oldBytes = strToBytes(oldId);
+                    let newBytes = strToBytes(targetSkin);
+
+                    // Nếu tìm thấy ID cũ
+                    for (let i = 0; i <= fileData.length - oldBytes.length; i++) {
+                        let match = true;
+                        for (let j = 0; j < oldBytes.length; j++) {
+                            if (fileData[i+j] !== oldBytes[j]) { match = false; break; }
+                        }
+                        if (match) {
+                            for (let k = 0; k < newBytes.length; k++) fileData[i+k] = newBytes[k];
+                            patched = true;
+                            totalPatched++;
+                        }
+                    }
+
+                    if (patched) {
+                        zip.file(name, fileData);
+                        log(`✅ Đã patch: ${name}`);
+                    }
+                }
+            }
+
+            if (totalPatched > 0) {
+                log(`✅ Đã thay thế ${totalPatched} vị trí! Đang tạo file ZIP...`);
+                
+                const newZip = new JSZip();
+                const basePath = "com.garena.ffvn/files/contentcache/Optional/Android/optionalavatarres/";
+                
+                for (let name of fileNames) {
+                    const content = await zip.files[name].async("uint8array");
+                    newZip.file(basePath + name, content);
+                }
+
+                const blob = await newZip.generateAsync({type:"blob"});
+                
+                document.getElementById('btnDownload').classList.remove('hidden');
+                document.getElementById('btnDownload').onclick = function() {
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a'); 
+                    a.href = url; 
+                    a.download = "Mod_" + zipFile.name; 
+                    a.click();
+                };
+                log("✅ Hoàn tất! Tải về và chép đè.");
+            } else {
+                log("❌ Không tìm thấy ID phù hợp trong file ZIP.");
+            }
+        });
+    </script>
+</body>
+</html>
